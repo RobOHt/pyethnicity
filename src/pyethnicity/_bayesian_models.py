@@ -10,7 +10,14 @@ import polars.selectors as cs
 
 from .utils.paths import DIST_PATH
 from .utils.types import Geography, GeoType, Name, Year
-from .utils.utils import RACES, RACES_6, _download, _remove_single_chars, _set_name
+from .utils.utils import (
+    RACES,
+    RACES_6,
+    _download,
+    _remove_single_chars,
+    _set_name,
+    _to_plain_letters,
+)
 
 UNWANTED_CHARS = string.digits + string.punctuation + string.whitespace
 
@@ -112,7 +119,8 @@ def _remove_chars(expr: pl.Expr) -> pl.Expr:
 
 def _normalize_name(expr: pl.Expr) -> pl.Expr:
     return (
-        expr.str.to_uppercase()
+        expr.map_elements(_to_plain_letters, return_dtype=pl.String)
+        .str.to_uppercase()
         .str.replace_all(r"\s?J\.*?R\.*\s*?$", "")
         .str.replace_all(r"\s?S\.*?R\.*\s*?$", "")
         .str.replace_all(r"\s?III\s*?$", "")
@@ -125,6 +133,7 @@ def _normalize_name(expr: pl.Expr) -> pl.Expr:
 def _split_name(lf: pl.LazyFrame, col_name: str) -> pl.LazyFrame:
     return lf.with_columns(
         pl.col(col_name)
+        .map_elements(_to_plain_letters, return_dtype=pl.String)
         .str.split_exact("-", 1)
         .struct.rename_fields([f"{col_name}_1", f"{col_name}_2"])
         .alias("fields")

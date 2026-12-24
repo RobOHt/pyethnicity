@@ -1,5 +1,6 @@
 import functools
 import math
+import unicodedata
 from typing import SupportsFloat, SupportsIndex, Union, List, Sequence, Iterable
 
 import polars as pl
@@ -33,6 +34,39 @@ def _assert_equal_lengths(*inputs: Union[object, ArrayLike]):
 @functools.lru_cache()
 def _remove_single_chars(name: str) -> str:
     return " ".join(part for part in name.split(" ") if len(part) > 1)
+
+
+# Letters Unicode does not split into a plain letter and an accent, and the
+# apostrophes and dashes that phones and word processors put in names.
+_PLAIN = str.maketrans(
+    {
+        **dict.fromkeys("\u2018\u2019\u02bb\u02bc\u00b4", "'"),
+        **dict.fromkeys("\u2010\u2011\u2012\u2013\u2014", "-"),
+        "\u00d8": "O",
+        "\u00f8": "o",
+        "\u0110": "D",
+        "\u0111": "d",
+        "\u0141": "L",
+        "\u0142": "l",
+        "\u0131": "i",
+        "\u00df": "ss",
+        "\u00c6": "AE",
+        "\u00e6": "ae",
+        "\u0152": "OE",
+        "\u0153": "oe",
+    }
+)
+
+
+@functools.lru_cache()
+def _to_plain_letters(name: str) -> str:
+    """García -> Garcia. The lookup tables and the name model only know A-Z."""
+    if name.isascii():
+        return name
+
+    parts = unicodedata.normalize("NFKD", name.translate(_PLAIN))
+
+    return "".join(c for c in parts if not unicodedata.combining(c))
 
 
 def _std_norm(values: Sequence[float]) -> List[float]:

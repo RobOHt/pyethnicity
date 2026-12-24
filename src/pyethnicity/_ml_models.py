@@ -20,6 +20,7 @@ from .utils.utils import (
     _remove_single_chars,
     _set_name,
     _sum_horizontal,
+    _to_plain_letters,
 )
 
 VALID_NAME_CHARS = f"{string.ascii_lowercase} '-"
@@ -69,6 +70,7 @@ def _normalize_name(name: Name) -> List[str]:
 
     return (
         pl.Series(values=name)
+        .map_elements(_to_plain_letters, return_dtype=pl.String)
         .str.to_uppercase()
         .str.replace_all(r"\s?J\.*?R\.*\s*?$", "")
         .str.replace_all(r"\s?S\.*?R\.*\s*?$", "")
