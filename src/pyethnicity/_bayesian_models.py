@@ -223,7 +223,7 @@ def _bng(
         [
             prob_race_given_name.drop(RACES),
             pl.DataFrame(data).rename(name_mapper),
-            probs,
+            df,
         ],
         how="horizontal",
     )

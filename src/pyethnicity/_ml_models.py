@@ -378,18 +378,26 @@ def predict_race(
 
     flg_weight, bifsg_weight, bisg_weight = weights
 
+    # Joins never match on a null, so a row without a block group would lose its bifsg
+    # and bisg results. Join on the geographies as text instead, with a mark for null
+    # that cannot be mistaken for an empty string.
+    geo_key = pl.concat_str(
+        [pl.col(c).cast(pl.String).fill_null("\0") for c in geo_cols], separator="|"
+    ).alias("geo_key")
+
     return (
-        flg.join(
-            bifsg_,
-            on=[name_mapper["first_name"], name_mapper["last_name"], *geo_cols],
+        flg.with_columns(geo_key)
+        .join(
+            bifsg_.with_columns(geo_key).drop(geo_cols),
+            on=[name_mapper["first_name"], name_mapper["last_name"], "geo_key"],
             how="left",
             validate="m:1",
             suffix="_bifsg",
             coalesce=True,
         )
         .join(
-            bisg_,
-            on=[name_mapper["last_name"], *geo_cols],
+            bisg_.with_columns(geo_key).drop(geo_cols),
+            on=[name_mapper["last_name"], "geo_key"],
             how="left",
             validate="m:1",
             suffix="_bisg",
