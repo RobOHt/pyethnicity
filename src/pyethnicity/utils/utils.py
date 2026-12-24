@@ -1,16 +1,16 @@
 import functools
 import math
 import unicodedata
-from typing import SupportsFloat, SupportsIndex, Union, List, Sequence, Iterable
+from typing import List, Sequence, SupportsFloat, SupportsIndex, TypeVar, Union
 
 import polars as pl
 import requests
-from polars._utils.parse.expr import parse_into_list_of_expressions
-from polars._utils.wrap import wrap_expr
-from polars.type_aliases import IntoExpr
 
 from .paths import DAT_PATH
 from .types import ArrayLike
+
+Frame = TypeVar("Frame", pl.DataFrame, pl.LazyFrame)
+IntoExpr = Union[str, pl.Expr]
 
 RACES = ("asian", "black", "hispanic", "white")
 RACES_6 = ("asian", "black", "hispanic", "multiple", "native", "white")
@@ -102,8 +102,23 @@ def _download(path: str):
         f.write(r.content)
 
 
-def _sum_horizontal(*exprs: Union[IntoExpr, Iterable[IntoExpr]]) -> pl.Expr:
-    exprs = [wrap_expr(e) for e in parse_into_list_of_expressions(*exprs)]
+def _left_join(left: Frame, right: Frame, **kwargs) -> Frame:
+    """A left join that keeps the rows of `left` in order. Probabilities are multiplied
+    together row by row, and since Polars 2 a plain left join can move the rows."""
+    return (
+        left.with_row_index("row_number")
+        .join(right, how="left", **kwargs)
+        .sort("row_number")
+        .drop("row_number")
+    )
+
+
+def _as_expr(expr: IntoExpr) -> pl.Expr:
+    return pl.col(expr) if isinstance(expr, str) else expr
+
+
+def _sum_horizontal(*exprs: IntoExpr) -> pl.Expr:
+    exprs = [_as_expr(e) for e in exprs]
 
     return (
         pl.when(pl.all_horizontal(e.is_null() for e in exprs))

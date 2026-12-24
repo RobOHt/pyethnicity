@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import string
 import typing
 from collections.abc import Iterable
@@ -13,7 +14,10 @@ from .utils.types import Geography, GeoType, Name, Year
 from .utils.utils import (
     RACES,
     RACES_6,
+    IntoExpr,
+    _as_expr,
     _download,
+    _left_join,
     _remove_single_chars,
     _set_name,
     _to_plain_letters,
@@ -70,7 +74,7 @@ def _waterfall_join(
     right_on: str,
     how: WaterfallJoinType = "left",
 ) -> pl.LazyFrame:
-    left = left.with_row_count("index")
+    left = left.with_row_index("index")
     seen: List[int] = []
     outputs: List[pl.LazyFrame] = []
 
@@ -90,11 +94,11 @@ def _waterfall_join(
     return pl.concat(outputs, how="diagonal").sort("index").drop("index")
 
 
-def _waterfall_fill(exprs: pl.Expr) -> pl.Expr:
+def _waterfall_fill(exprs: List[IntoExpr]) -> pl.Expr:
     def func(acc: pl.Expr, x: pl.Expr):
         return pl.when(acc.is_null()).then(x).otherwise(acc)
 
-    return pl.reduce(function=func, exprs=exprs)
+    return functools.reduce(func, [_as_expr(e) for e in exprs])
 
 
 def _sort_geo_cols(cols: Tuple[str, ...]) -> List[str]:
@@ -165,20 +169,20 @@ def _normalize_block_group(
 def _resolve_geography(geography: Geography, geo_type: GeoType) -> pl.LazyFrame:
     if geo_type == "tract":
         geo = _normalize_tract(geography)
-        prob_geo_given_race = geo.join(
-            RESOURCE_LOADER.load("prob_tract_given_race_2020"), on="tract", how="left"
+        prob_geo_given_race = _left_join(
+            geo, RESOURCE_LOADER.load("prob_tract_given_race_2020"), on="tract"
         )
     elif geo_type == "zcta":
         geo = _normalize_zcta(geography)
-        prob_geo_given_race = geo.join(
-            RESOURCE_LOADER.load("prob_zcta_given_race_2020"), on="zcta5", how="left"
+        prob_geo_given_race = _left_join(
+            geo, RESOURCE_LOADER.load("prob_zcta_given_race_2020"), on="zcta5"
         )
     elif geo_type == "block_group":
         geo = _normalize_block_group(geography)
-        prob_geo_given_race = geo.join(
+        prob_geo_given_race = _left_join(
+            geo,
             RESOURCE_LOADER.load("prob_block_group_given_race_2020"),
             on="block_group",
-            how="left",
         )
     else:
         raise ValueError(f"`{geo_type}` is not a valid geography.")
@@ -275,7 +279,7 @@ def _bisg_internal(
         .drop_nulls(subset=["last_name_raw"])
         .filter(~pl.all_horizontal(pl.col(valid_geo_types).is_null()))
         .unique()
-        .with_row_count("index")
+        .with_row_index("index")
         .pipe(_split_name, "last_name_raw")
         .with_columns(
             pl.col("last_name_raw", "last_name_raw_1", "last_name_raw_2")
@@ -495,7 +499,7 @@ def _bifsg_internal(
         .drop_nulls(subset=["last_name_raw"])
         .filter(~pl.all_horizontal(pl.col(valid_geo_types).is_null()))
         .unique()
-        .with_row_count("index")
+        .with_row_index("index")
         .pipe(_split_name, "last_name_raw")
         .with_columns(
             pl.col(
@@ -524,11 +528,11 @@ def _bifsg_internal(
         .collect()
     )
 
-    prob_first_name_given_race: pl.DataFrame = first_name_cleaned.join(
+    prob_first_name_given_race: pl.DataFrame = _left_join(
+        first_name_cleaned,
         RESOURCE_LOADER.load(prob_first_name_given_race_path).collect(),
         left_on="first_name_clean",
         right_on="name",
-        how="left",
     ).select(races)
 
     probs = []
@@ -811,7 +815,10 @@ def predict_sex_ssa(
         pl.LazyFrame(
             {"first_name": first_name, "min_year": min_year, "max_year": max_year}
         )
-        .with_columns(first_name_clean=pl.col("first_name").str.to_lowercase())
+        .with_columns(
+            pl.col("min_year", "max_year").cast(pl.Int64),
+            first_name_clean=pl.col("first_name").str.to_lowercase(),
+        )
         .unique()
     )
 
@@ -825,7 +832,7 @@ def predict_sex_ssa(
             )
             | pl.col("year").is_null()
         )
-        .groupby("first_name", "min_year", "max_year")
+        .group_by("first_name", "min_year", "max_year")
         .agg(pl.col("count_female", "count_male").sum())
     )
 

@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import string
-from typing import Literal, Optional, Dict, List
+from typing import Dict, Iterator, List, Literal, Optional
 
-import cutils
 import numpy as np
 import onnxruntime
 import polars as pl
@@ -17,6 +16,7 @@ from .utils.utils import (
     RACES,
     _assert_equal_lengths,
     _download,
+    _left_join,
     _remove_single_chars,
     _set_name,
     _sum_horizontal,
@@ -52,6 +52,11 @@ class ModelLoader:
 
 
 MODEL_LOADER = ModelLoader()
+
+
+def _chunks(seq: np.ndarray, size: int) -> Iterator[np.ndarray]:
+    for start in range(0, len(seq), size):
+        yield seq[start : start + size]
 
 
 def _encode_name(name: str, mapper: dict = CHAR_MAPPER, max_len: int = 15):
@@ -201,7 +206,7 @@ def predict_race_fl(
 
     with tqdm.tqdm(total=len(X)) as pbar:
         y_pred = []
-        for input_ in cutils.chunk_seq(X, chunksize):
+        for input_ in _chunks(X, chunksize):
             y_pred.extend(_model.run(None, input_feed={input_name: input_})[0])
             pbar.update(len(input_))
 
@@ -389,18 +394,18 @@ def predict_race(
 
     return (
         flg.with_columns(geo_key)
-        .join(
+        .pipe(
+            _left_join,
             bifsg_.with_columns(geo_key).drop(geo_cols),
             on=[name_mapper["first_name"], name_mapper["last_name"], "geo_key"],
-            how="left",
             validate="m:1",
             suffix="_bifsg",
             coalesce=True,
         )
-        .join(
+        .pipe(
+            _left_join,
             bisg_.with_columns(geo_key).drop(geo_cols),
             on=[name_mapper["last_name"], "geo_key"],
-            how="left",
             validate="m:1",
             suffix="_bisg",
             coalesce=True,
@@ -474,7 +479,7 @@ def predict_sex_f(
 
     with tqdm.tqdm(total=len(X)) as pbar:
         y_pred = []
-        for input_ in cutils.chunk_seq(X, chunksize):
+        for input_ in _chunks(X, chunksize):
             y_pred.extend(_model.run(None, input_feed={input_name: input_})[0])
             pbar.update(len(input_))
 
